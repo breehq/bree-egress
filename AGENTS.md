@@ -1,6 +1,6 @@
 # AGENTS.md: bree-egress
 
-The egress gateway: the only way out of an agent sandbox apart from the MCP tool gateway.
+Bree's credential provider for Agent Substrate's egress gateway. Credentials are injected into a sandbox's outbound requests and never enter the sandbox.
 
 ## Read first
 
@@ -11,9 +11,9 @@ This repo is one project of Bree. The rules that apply to every Bree repo are in
 
 ## Scope
 
-Denies everything by default, applies per-host allowlists from policy, and injects the turn principal's credentials into requests to allowed hosts (including model APIs), so the sandbox never sees a token. Policy and credential decisions come from bree-core. Every decision is audited. Prefer an existing proxy plus a small decision service over building a proxy.
+Implements Substrate's `CredentialProvider.FetchSecret` gRPC plugin API for `ate-secret://bree.bot/...` URIs. Substrate's egress gateway does the enforcement: default deny, TLS interception and header replacement. Per request, this service gets the identity of the actor the gateway verified. It resolves actor → session → current turn principal → credential by asking bree-core, and returns the credential to be injected. It accepts only the gateway's mTLS identity. Every resolution is audited. See ADR 0006 in the home repo.
 
-Fail closed: if the core can't be reached or the decision is unknown, the request is denied.
+Fail closed: if the core can't be reached or the answer is unknown, return an error so the gateway denies the request.
 
 ## Status
 
