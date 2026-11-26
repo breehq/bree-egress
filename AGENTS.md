@@ -15,6 +15,14 @@ Implements Substrate's `CredentialProvider.FetchSecret` gRPC plugin API for `ate
 
 Fail closed: if the core can't be reached or the answer is unknown, return an error so the gateway denies the request.
 
+## Working here
+
+- Go, standard library plus gRPC. `go test ./...`; before committing, `CGO_ENABLED=1 go test -race ./...`.
+- `proto/` is Substrate's `credprovider.proto`, vendored from the release the home repo pins. `bin/gen-proto` regenerates `internal/credprovider/`.
+- It holds no secrets and caches none: each request is the core's decision, so a revoked credential stops working at once.
+- `deploy/bree-egress.yaml` is the Kubernetes deployment; the home repo's `bin/dev egress` builds and deploys it to the dev cluster.
+- Never log a secret's value. Log the URI, the actor and the outcome.
+
 ## Status
 
-No code yet.
+Serves `FetchSecret` over mTLS (servicedns pod certificate; only the gateway's podidentity certificate accepted) and asks the core's `/internal/v0/credentials` with its projected service-account token (ADR 0012).

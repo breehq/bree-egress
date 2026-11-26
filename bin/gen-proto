@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Generates Go code for Substrate's credential provider API from the vendored proto
+# (proto/, copied from the Substrate release pinned in the home repo's dev/substrate.env).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+nix shell nixpkgs#protobuf nixpkgs#protoc-gen-go nixpkgs#protoc-gen-go-grpc -c \
+  protoc -I proto \
+    --go_out=internal/credprovider --go_opt=paths=source_relative \
+    --go_opt=Msubstrate/credprovider/v1/credprovider.proto=github.com/benjaminwood/bree-egress/internal/credprovider/substrate/credprovider/v1 \
+    --go-grpc_out=internal/credprovider --go-grpc_opt=paths=source_relative \
+    --go-grpc_opt=Msubstrate/credprovider/v1/credprovider.proto=github.com/benjaminwood/bree-egress/internal/credprovider/substrate/credprovider/v1 \
+    substrate/credprovider/v1/credprovider.proto
