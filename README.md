@@ -15,7 +15,7 @@ If the core can't be reached, the gateway answers 503 and the actor can retry.
 ## The git gateway
 
 `bree-gitgw` serves git's smart HTTP protocol to sandboxes. Each request is
-authorized by bree-core, which chooses the credential for the turn's principal
+authorized by bree-core, which chooses the credential for the person the agent acts for
 and the repository; the gateway forwards to the provider with it and holds
 none of its own (ADR 0017).
 
