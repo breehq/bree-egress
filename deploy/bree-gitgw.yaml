@@ -1,0 +1,70 @@
+# bree-gitgw: Bree's git gateway (ADR 0017). Sandboxes reach it over plain HTTP
+# through Substrate's egress gateway, which injects the actor's JWT; every
+# request is authorized by bree-core. Substituted by the home repo's bin/dev:
+# ${IMAGE}, ${CORE_URL}.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bree-gitgw
+  namespace: bree-system
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bree-gitgw
+  namespace: bree-system
+  labels: {app: bree-gitgw}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: bree-gitgw}
+  template:
+    metadata:
+      labels: {app: bree-gitgw}
+    spec:
+      serviceAccountName: bree-gitgw
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+      containers:
+      - name: bree-gitgw
+        image: ${IMAGE}
+        command: ["/bree-gitgw"]
+        args:
+        - --core-url=${CORE_URL}
+        ports:
+        - {name: http, containerPort: 8080}
+        - {name: health, containerPort: 9091}
+        readinessProbe:
+          httpGet: {path: /readyz, port: health}
+          periodSeconds: 10
+        livenessProbe:
+          httpGet: {path: /healthz, port: health}
+          periodSeconds: 30
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: ["ALL"]}
+        volumeMounts:
+        - {name: core-token, mountPath: /run/bree-core-token, readOnly: true}
+      volumes:
+      # Proves this pod is bree-gitgw to bree-core, which checks it with a TokenReview.
+      - name: core-token
+        projected:
+          sources:
+          - serviceAccountToken:
+              audience: bree-core
+              expirationSeconds: 3600
+              path: token
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bree-gitgw
+  namespace: bree-system
+spec:
+  selector: {app: bree-gitgw}
+  ports:
+  - {name: http, port: 80, targetPort: http}

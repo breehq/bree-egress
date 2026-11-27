@@ -15,13 +15,15 @@ Implements Substrate's `CredentialProvider.FetchSecret` gRPC plugin API for `ate
 
 Fail closed: if the core can't be reached or the answer is unknown, return an error so the gateway denies the request.
 
+It also builds `bree-gitgw`, Bree's git gateway (ADR 0017): git's smart HTTP protocol for sandboxes, at `/<host>/<owner>/<name>.git/{info/refs,git-upload-pack,git-receive-pack}` and nothing else. Substrate's egress gateway injects the actor's JWT; for every request bree-gitgw asks the core's `/internal/v0/git/authorize` (with a push's ref updates, read from the start of its body), forwards to the provider with the credential the core returns, and reports each push's outcome to `/internal/v0/git/report`. It never forwards the actor's JWT, and answers a refusal in git's terms (a rejected ref, an `ERR` line) so the agent sees why.
+
 ## Working here
 
 - Go, standard library plus gRPC. `go test ./...`; before committing, `CGO_ENABLED=1 go test -race ./...`.
 - `proto/` is Substrate's `credprovider.proto`, vendored from the release the home repo pins. `bin/gen-proto` regenerates `internal/credprovider/`.
 - It holds no secrets and caches none: each request is the core's decision, so a revoked credential stops working at once.
-- `deploy/bree-egress.yaml` is the Kubernetes deployment; the home repo's `bin/dev egress` builds and deploys it to the dev cluster.
-- Never log a secret's value. Log the URI, the actor and the outcome.
+- `deploy/bree-egress.yaml` and `deploy/bree-gitgw.yaml` are the Kubernetes deployments, from one image (`/bree-egress` is its entrypoint, `/bree-gitgw` the gateway's command); the home repo's `bin/dev` builds and deploys them to the dev cluster.
+- Never log a secret's value or a request's headers. Log the URI or repository, the actor or decision, and the outcome.
 
 ## Status
 

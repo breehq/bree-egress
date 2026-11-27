@@ -12,6 +12,13 @@ bree-core, proving who it is with a projected service-account token, and returns
 what the core decides: the credential, or a refusal the gateway turns into a 403.
 If the core can't be reached, the gateway answers 503 and the actor can retry.
 
+## The git gateway
+
+`bree-gitgw` serves git's smart HTTP protocol to sandboxes. Each request is
+authorized by bree-core, which chooses the credential for the turn's principal
+and the repository; the gateway forwards to the provider with it and holds
+none of its own (ADR 0017).
+
 ```bash
 go test ./...
 docker build -t bree-egress .
