@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/benjaminwood/bree-egress/internal/gitgw"
+	"github.com/breehq/bree-egress/internal/gitgw"
 )
 
 func main() {

@@ -1,4 +1,4 @@
-module github.com/benjaminwood/bree-egress
+module github.com/breehq/bree-egress
 
 go 1.26.8
 

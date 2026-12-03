@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
-	pb "github.com/benjaminwood/bree-egress/internal/credprovider/substrate/credprovider/v1"
-	"github.com/benjaminwood/bree-egress/internal/provider"
-	"github.com/benjaminwood/bree-egress/internal/tlsconf"
+	pb "github.com/breehq/bree-egress/internal/credprovider/substrate/credprovider/v1"
+	"github.com/breehq/bree-egress/internal/provider"
+	"github.com/breehq/bree-egress/internal/tlsconf"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 )

@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	pb "github.com/benjaminwood/bree-egress/internal/credprovider/substrate/credprovider/v1"
+	pb "github.com/breehq/bree-egress/internal/credprovider/substrate/credprovider/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
