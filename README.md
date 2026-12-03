@@ -89,3 +89,11 @@ are `deploy/bree-egress.yaml` and `deploy/bree-gitgw.yaml`; the home repo's
 `bin/dev` builds and deploys both to the local cluster. Logs never contain a
 credential or a request's headers. Read [AGENTS.md](AGENTS.md) before changing
 anything.
+
+## License
+
+[PolyForm Shield 1.0.0](LICENSE.md): you may use, change and run Bree for
+any purpose except providing a product that competes with it.
+
+`proto/` and the code generated from it (`internal/credprovider/`) are Agent
+Substrate's, under the Apache License 2.0, as their headers say.
