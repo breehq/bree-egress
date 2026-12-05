@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"log/slog"
 	"net/http"
@@ -14,14 +13,17 @@ import (
 	"time"
 
 	"github.com/breehq/bree-egress/internal/gitgw"
+	"github.com/breehq/bree-egress/internal/shutdown"
 )
 
 func main() {
 	listen := flag.String("listen", ":8080", "git HTTP address")
-	health := flag.String("health", ":9091", "health address")
+	healthAddr := flag.String("health", ":9091", "health address")
 	coreURL := flag.String("core-url", "", "bree-core's base URL")
 	tokenFile := flag.String("core-token-file", "/run/bree-core-token/token", "projected service-account token for bree-core")
 	slots := flag.Int("max-requests", 64, "concurrent requests served")
+	delay := flag.Duration("shutdown-delay", 5*time.Second, "how long the listener stays open after readiness fails")
+	drain := flag.Duration("drain-timeout", 15*time.Minute, "how long clones and pushes in flight may take after the listener closes")
 	flag.Parse()
 
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
@@ -39,12 +41,9 @@ func main() {
 	}
 	server := &http.Server{Addr: *listen, Handler: gw, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 
+	health := &shutdown.Health{}
 	go func() {
-		mux := http.NewServeMux()
-		ok := func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) }
-		mux.HandleFunc("/readyz", ok)
-		mux.HandleFunc("/healthz", ok)
-		if err := http.ListenAndServe(*health, mux); err != nil {
+		if err := http.ListenAndServe(*healthAddr, health.Handler()); err != nil {
 			slog.Error("health server failed", "error", err)
 			os.Exit(1)
 		}
@@ -52,15 +51,26 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go func() {
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		server.Shutdown(shutdown)
-	}()
+	served := make(chan error, 1)
+	go func() { served <- server.ListenAndServe() }()
 	slog.Info("serving", "address", *listen, "core", *coreURL)
-	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	select {
+	case err := <-served:
 		slog.Error("serve failed", "error", err)
 		os.Exit(1)
+	case <-ctx.Done():
 	}
+	stop()
+	health.Shutdown(shutdown.Plan{
+		Delay: *delay,
+		Drain: *drain,
+		Begin: func() { server.SetKeepAlivesEnabled(false) },
+		Stop: func(ctx context.Context) error {
+			if err := server.Shutdown(ctx); err != nil {
+				return err
+			}
+			return gw.Wait(ctx)
+		},
+		Force: func() { server.Close() },
+	})
 }

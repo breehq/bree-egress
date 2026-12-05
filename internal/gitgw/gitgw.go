@@ -19,6 +19,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/breehq/bree-egress/internal/corecall"
@@ -43,6 +44,23 @@ type Gateway struct {
 	Upstream *http.Client
 	// Slots bounds concurrent requests.
 	Slots chan struct{}
+
+	reports sync.WaitGroup
+}
+
+// Wait returns once every push report in flight has been sent, or ctx ends.
+func (g *Gateway) Wait(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		g.reports.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // NewUpstreamClient is a client for providers: no overall timeout, since packs
@@ -171,7 +189,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		log.Info("forwarded", "status", status)
 	}
 	if rt.op == ReceivePack {
-		go g.report(d.DecisionID, status)
+		g.reports.Go(func() { g.report(d.DecisionID, status) })
 	}
 }
 

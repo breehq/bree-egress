@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // flakyCore counts calls per path; the first `resets` calls have their
@@ -110,5 +111,23 @@ func TestReportRetriesOnlyARefusedConnection(t *testing.T) {
 	gw.report("d-1", 200)
 	if n := calls["/internal/v0/git/report"].Load(); n != 1 {
 		t.Errorf("reset: the report was sent %d times", n)
+	}
+}
+
+func TestWaitHoldsShutdownForPushReports(t *testing.T) {
+	release := make(chan struct{})
+	gw, calls := flakyCore(t, 0, 0, func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		w.WriteHeader(204)
+	})
+	gw.reports.Go(func() { gw.report("d-1", 200) })
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := gw.Wait(ctx); err == nil {
+		t.Fatal("Wait returned with a report in flight")
+	}
+	close(release)
+	if err := gw.Wait(context.Background()); err != nil || calls["/internal/v0/git/report"].Load() != 1 {
+		t.Fatalf("got %v", err)
 	}
 }
