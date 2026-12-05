@@ -20,7 +20,10 @@ metadata:
   namespace: bree-system
   labels: {app: bree-egress}
 spec:
-  replicas: 1
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
   selector:
     matchLabels: {app: bree-egress}
   template:
@@ -28,6 +31,14 @@ spec:
       labels: {app: bree-egress}
     spec:
       serviceAccountName: bree-egress
+      # Covers --shutdown-delay plus --drain-timeout.
+      terminationGracePeriodSeconds: 40
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels: {app: bree-egress}
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -38,12 +49,15 @@ spec:
         image: ${IMAGE}
         args:
         - --core-url=${CORE_URL}
+        - --shutdown-delay=5s
+        - --drain-timeout=25s
         ports:
         - {name: grpc, containerPort: 50051}
         - {name: health, containerPort: 9091}
         readinessProbe:
           httpGet: {path: /readyz, port: health}
-          periodSeconds: 10
+          periodSeconds: 2
+          failureThreshold: 1
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -76,6 +90,16 @@ spec:
               audience: bree-core
               expirationSeconds: 3600
               path: token
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: bree-egress
+  namespace: bree-system
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: bree-egress}
 ---
 apiVersion: v1
 kind: Service

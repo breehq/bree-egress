@@ -23,6 +23,7 @@ It also builds `bree-gitgw`, Bree's git gateway (ADR 0017): git's smart HTTP pro
 - `proto/` is Substrate's `credprovider.proto`, vendored from the release the home repo pins. `bin/gen-proto` regenerates `internal/credprovider/`.
 - It holds no secrets and caches none: each request is the core's decision, so a revoked credential stops working at once.
 - `deploy/bree-egress.yaml` and `deploy/bree-gitgw.yaml` are the Kubernetes deployments, from one image (`/bree-egress` is its entrypoint, `/bree-gitgw` the gateway's command); the home repo's `bin/dev` builds and deploys them to the dev cluster.
+- Deploys never interrupt work: each service runs two replicas spread across nodes, with a disruption budget and a rolling update that adds before it removes. On SIGTERM, `internal/shutdown` fails readiness, keeps the listener open while endpoints are removed, then drains in-flight work (`--shutdown-delay`, `--drain-timeout`; the grace period covers both). `internal/corecall` retries a call to the core once on a refused connection, or a reset one for calls safe to repeat, and never retries a reply.
 - Never log a secret's value or a request's headers. Log the URI or repository, the actor or decision, and the outcome.
 
 ## Status
