@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	pb "github.com/breehq/bree-egress/internal/credprovider/substrate/credprovider/v1"
@@ -78,5 +80,34 @@ func TestFailuresFailClosed(t *testing.T) {
 	p = &Provider{CoreURL: "http://127.0.0.1:1", TokenFile: token}
 	if _, err := fetch(p, "ate-secret://bree.bot/org/anthropic"); status.Code(err) != codes.Unavailable {
 		t.Errorf("core down: %v", err)
+	}
+}
+
+func TestRetriesOnceWhenTheCoreResets(t *testing.T) {
+	var calls atomic.Int32
+	p := setup(t, func(w http.ResponseWriter, _ map[string]string) {
+		if calls.Add(1) == 1 {
+			conn, _, _ := http.NewResponseController(w).Hijack()
+			conn.(*net.TCPConn).SetLinger(0)
+			conn.Close()
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"secret": base64.StdEncoding.EncodeToString([]byte("sk-live"))})
+	})
+	resp, err := fetch(p, "ate-secret://bree.bot/org/anthropic")
+	if err != nil || string(resp.OpaqueBytes) != "sk-live" || calls.Load() != 2 {
+		t.Fatalf("got %v, %v after %d calls", resp, err, calls.Load())
+	}
+}
+
+func TestNeverRetriesARefusal(t *testing.T) {
+	var calls atomic.Int32
+	p := setup(t, func(w http.ResponseWriter, _ map[string]string) {
+		calls.Add(1)
+		w.WriteHeader(403)
+		w.Write([]byte(`{"error":"forbidden","message":"no"}`))
+	})
+	if _, err := fetch(p, "ate-secret://bree.bot/org/anthropic"); status.Code(err) != codes.PermissionDenied || calls.Load() != 1 {
+		t.Fatalf("got %v after %d calls", err, calls.Load())
 	}
 }

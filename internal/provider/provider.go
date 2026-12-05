@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/breehq/bree-egress/internal/corecall"
 	pb "github.com/breehq/bree-egress/internal/credprovider/substrate/credprovider/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -68,7 +69,8 @@ func (p *Provider) ask(ctx context.Context, uri, actor string) ([]byte, error) {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
 
-	resp, err := p.client().Do(req)
+	// Safe to repeat: the core only reads and audits each resolution.
+	resp, err := corecall.Do(p.client(), req, corecall.OnRefusedOrReset)
 	if err != nil {
 		return nil, status.Errorf(codes.Unavailable, "bree-core unreachable: %v", err)
 	}
