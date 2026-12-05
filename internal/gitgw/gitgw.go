@@ -20,6 +20,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/breehq/bree-egress/internal/corecall"
 )
 
 const (
@@ -192,13 +194,13 @@ func (g *Gateway) authorize(ctx context.Context, actor string, rt route, updates
 	if rt.op == ReceivePack {
 		req["updates"] = updates
 	}
-	resp, err := g.callCore(ctx, "/internal/v0/git/authorize", req)
+	// Safe to repeat: each decision is only read and audited, and one whose
+	// reply was lost is never used.
+	code, raw, err := g.callCore(ctx, "/internal/v0/git/authorize", req, corecall.OnRefusedOrReset)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	switch resp.StatusCode {
+	switch code {
 	case http.StatusOK:
 		var d decision
 		if err := json.Unmarshal(raw, &d); err != nil || d.Upstream == "" || d.Token == "" || d.DecisionID == "" {
@@ -216,38 +218,52 @@ func (g *Gateway) authorize(ctx context.Context, actor string, rt route, updates
 		if e.Message == "" {
 			e.Message = "Bree refused this request"
 		}
-		return nil, &denial{status: resp.StatusCode, message: e.Message}
+		return nil, &denial{status: code, message: e.Message}
 	default:
-		return nil, fmt.Errorf("the core answered %d", resp.StatusCode)
+		return nil, fmt.Errorf("the core answered %d", code)
 	}
 }
 
-func (g *Gateway) callCore(ctx context.Context, path string, body any) (*http.Response, error) {
+// coreBudget bounds each call to the core, a retry included.
+const coreBudget = 10 * time.Second
+
+func (g *Gateway) callCore(ctx context.Context, path string, body any, retry corecall.Retry) (int, []byte, error) {
 	token, err := os.ReadFile(g.TokenFile)
 	if err != nil {
-		return nil, fmt.Errorf("reading the service-account token: %w", err)
+		return 0, nil, fmt.Errorf("reading the service-account token: %w", err)
 	}
+	ctx, cancel := context.WithTimeout(ctx, coreBudget)
+	defer cancel()
 	b, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(g.CoreURL, "/")+path, bytes.NewReader(b))
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
-	return g.Core.Do(req)
+	resp, err := corecall.Do(g.Core, req, retry)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return 0, nil, fmt.Errorf("reading the core's reply: %w", err)
+	}
+	return resp.StatusCode, raw, nil
 }
 
+// report tells the core how a push ended. Only a refused connection is
+// retried: after a reset the core may have recorded the push already, and
+// recording it again would audit a second push.
 func (g *Gateway) report(decisionID string, status int) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	resp, err := g.callCore(ctx, "/internal/v0/git/report", map[string]any{"decision_id": decisionID, "status": status})
+	code, _, err := g.callCore(context.Background(), "/internal/v0/git/report", map[string]any{"decision_id": decisionID, "status": status}, corecall.OnRefused)
 	if err != nil {
 		slog.Warn("push report failed", "decision_id", decisionID, "error", err)
 		return
 	}
-	resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		slog.Warn("push report refused", "decision_id", decisionID, "status", resp.StatusCode)
+	if code/100 != 2 {
+		slog.Warn("push report refused", "decision_id", decisionID, "status", code)
 	}
 }
 
