@@ -15,6 +15,8 @@ Implements Substrate's `CredentialProvider.FetchSecret` gRPC plugin API for `ate
 
 Fail closed: if the core can't be reached or the answer is unknown, return an error so the gateway denies the request.
 
+It also builds `bree-router-bridge`, which runs beside the core in its pod: plain HTTP on loopback, forwarded to Substrate's router over mTLS with the pod's identity, because Erlang/OTP won't present the router's Ed25519-signed client certificates.
+
 It also builds `bree-gitgw`, Bree's git gateway (ADR 0017): git's smart HTTP protocol for sandboxes, at `/<host>/<owner>/<name>.git/{info/refs,git-upload-pack,git-receive-pack}` and nothing else. Substrate's egress gateway injects the actor's JWT; for every request bree-gitgw asks the core's `/internal/v0/git/authorize` (with a push's ref updates, read from the start of its body), forwards to the provider with the credential the core returns, and reports each push's outcome to `/internal/v0/git/report`. It never forwards the actor's JWT, and answers a refusal in git's terms (a rejected ref, an `ERR` line) so the agent sees why.
 
 ## Working here
